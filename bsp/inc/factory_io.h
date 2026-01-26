@@ -4,12 +4,13 @@
  *  Created on: 5 d�c. 2020
  *      Author: Laurent
  */
-#include "main.h"
-#include "stm32f0xx_it.h"
+
 
 #ifndef BSP_INC_FACTORY_IO_H_
 #define BSP_INC_FACTORY_IO_H_
 
+#include "main.h"
+#include "stm32f0xx_it.h"
 
 #define	FRAME_LENGTH		14
 #define FRAME_LENGTH_ACT	7
@@ -20,17 +21,23 @@
 #define TAG_UPDATE			0xA3
 
 #define SIZE_TX_BUFFER	 	50
-#define SIZE_COM_MESSAGE	9
-#define SIZE_UPDATE_MESSAGE	2
+
+#define COMMAND_QUEUE_SIZE 		4
+#define SUBSCRIBE_QUEUE_SIZE   	4
 
 // Structures and typedefs
-typedef uint8_t out_message_t[SIZE_TX_BUFFER];
+typedef struct {
+	uint8_t tag; // TAG_ACTUATORS or TAG_UPDATE
+	uint32_t msk;
+	uint32_t values;
+} com_message_t;
 
-// [0xAD(1byte)][Msk(4bytes)][Values(4bytes)]
-typedef uint8_t com_message_t[SIZE_COM_MESSAGE];
-
-// [0xA3]['\n']
-typedef uint8_t update_message_t[SIZE_UPDATE_MESSAGE];
+typedef struct
+{
+	xTaskHandle 	vTask_handle; // vTask_handle to use for publication
+	uint32_t 		sensor_msk; // Awaited sensors msk
+	uint32_t 		sensor_state; // Awaited sensors state
+} subscribe_message_t;
 
 /*
  * Actuators defines
@@ -219,14 +226,9 @@ typedef uint8_t update_message_t[SIZE_UPDATE_MESSAGE];
  */
 
 /*
- * Prepare le message à envoyer dans la queue en fonction du masque et des valeurs d'actionneurs souhaitees
- */
-void FACTORY_IO_Prepare_CommandQueue_Msg(uint32_t msk, uint32_t values, com_message_t msg);
-
-/*
  * Prepare le buffer TX_DMA en fonction de la commande recue et de l'etat des capteurs
  */
-void FACTORY_IO_Actuators_Set(out_message_t msg, uint32_t *sensors_state);
+void FACTORY_IO_Actuators_Set(com_message_t* msg, uint32_t *sensors_state);
 
 /*
  * FACTORY_IO_Sensors_Get
