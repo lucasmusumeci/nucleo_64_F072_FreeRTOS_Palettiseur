@@ -221,7 +221,7 @@ typedef uint8_t update_message_t[SIZE_UPDATE_MESSAGE];
 /*
  * Prepare le message à envoyer dans la queue en fonction du masque et des valeurs d'actionneurs souhaitees
  */
-void FACTORY_IO_Prepare_Queue_Msg(uint32_t msk, uint32_t values, com_message_t msg);
+void FACTORY_IO_Prepare_CommandQueue_Msg(uint32_t msk, uint32_t values, com_message_t msg);
 
 /*
  * Prepare le buffer TX_DMA en fonction de la commande recue et de l'etat des capteurs

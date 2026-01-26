@@ -11,7 +11,7 @@
 
 extern uint8_t	tx_dma_buffer[SIZE_TX_BUFFER];
 
-void FACTORY_IO_Prepare_Queue_Msg(uint32_t msk, uint32_t values, com_message_t msg)
+void FACTORY_IO_Prepare_CommandQueue_Msg(uint32_t msk, uint32_t values, com_message_t msg)
 {
 	// Prepare frame buffer
 	msg[0] = TAG_ACTUATORS; 							// Actuators tag
