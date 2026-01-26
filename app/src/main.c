@@ -123,13 +123,10 @@ void vTaskWrite (void *pvParameters)
 
 void vTaskRead (void * pvParameters)
 {
-	// Always the same so we can instanciate it here
 	com_message_t update_buffer;
 	update_buffer.tag = TAG_UPDATE;
 	subscribe_message_t sub_msg;
 	subscribe_message_t tab_msg[PUB_TABLE_SIZE];
-
-	//out_message_t msg_print;
 
 	portBASE_TYPE   xStatus;
 
@@ -232,30 +229,36 @@ void vTask_Distribution_Cartons (void *pvParameters)
 	subscribe_message_t sub_msg;
 	sub_msg.vTask_handle = vTask_Distribution_Cartons_handle;
 
+	// Enable all conveyers
+	command.msk    = Tapis_Carton_vers_Palettiseur_MSK | Tapis_Distribution_Cartons_MSK | Charger_Palettiseur_MSK;
+	command.values = Tapis_Carton_vers_Palettiseur_ON  | Tapis_Distribution_Cartons_ON  | Charger_Palettiseur_ON ;
+	xQueueSendToBack(xCommandQueue, &command, 0);
+	vTaskDelay(100);
 	while(1)
 	{
-		// Prepare cmd
-		command.msk = 0x00000001;
-		command.values = 0x00000001;
+		// Enable Distribution carton
+		command.msk    = Distribution_Cartons_MSK;
+		command.values = Distribution_Cartons_ON;
 		xQueueSendToBack(xCommandQueue, &command, 0);
 
-		// Subscribe
-		sub_msg.sensor_msk =   0x00000002;
-		sub_msg.sensor_state = 0x00000000;
-		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
-		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+		// Count 2 box
+		sub_msg.sensor_msk   = Carton_Envoye_MSK;
+		for( int i=0 ; i<2 ; i++)
+		{
+			sub_msg.sensor_state = Carton_Envoye_OFF;
+			xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+			ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+			sub_msg.sensor_state = Carton_Envoye_ON;
+			xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+			ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+		}
 
-		// Prepare cmd
-		command.msk = 0x00000001;
-		command.values = 0x00000000;
+		// Disable Distribution carton
+		command.msk    = Distribution_Cartons_MSK;
+		command.values = Distribution_Cartons_OFF;
 		xQueueSendToBack(xCommandQueue, &command, 0);
 
-		sub_msg.sensor_msk =   0x00000002;
-		sub_msg.sensor_state = 0x00000002;
-		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
-		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-
-
+		vTaskDelay(5000);
 	}
 }
 

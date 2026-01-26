@@ -18,7 +18,7 @@ extern uint8_t	tx_dma_buffer[SIZE_TX_BUFFER];
 void FACTORY_IO_Actuators_Set(com_message_t* msg, uint32_t* sensors_state)
 {
 	tx_dma_buffer[0] = TAG_ACTUATORS;
-	*sensors_state = (~msg->msk & msg->values) | (msg->msk & msg->values);
+	*sensors_state = ((~msg->msk) & *sensors_state) | (msg->msk & msg->values);
 	tx_dma_buffer[1] = (*sensors_state & 0x000000FF);
 	tx_dma_buffer[2] = (*sensors_state & 0x0000FF00) >> 8U ;
 	tx_dma_buffer[3] = (*sensors_state & 0x00FF0000) >> 16U;
@@ -68,7 +68,7 @@ uint32_t FACTORY_IO_Sensor_Get(uint32_t msk)
 	sstates |= (rx_dma_buffer[3] <<16U);
 	sstates |= (rx_dma_buffer[4] <<24U);
 
-	return sstates;
+	return (sstates & msk);
 }
 
 uint8_t FACTORY_IO_Sensors_State_Received()
