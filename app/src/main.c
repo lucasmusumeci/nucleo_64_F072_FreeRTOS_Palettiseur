@@ -10,6 +10,15 @@
 
 #define PUB_TABLE_SIZE 10
 
+// Notification slots defines
+#define NOTIF_SLOT_FROM_READ 							0
+// Task Distribution Cartons
+#define NOTIF_SLOT_DISTRIBUTION_CARTON_FROM_BLOQUEUR 	1
+// Task Bloqueur
+#define NOTIF_SLOT_BLOQUEUR_FROM_POUSSOIR				1
+// Task Poussoir
+#define NOTIF_SLOT_POUSSOIR_FROM_BLOQUEUR 				1
+
 // Global variables
 uint8_t	rx_dma_buffer[FRAME_LENGTH];
 uint8_t	tx_dma_buffer[SIZE_TX_BUFFER];
@@ -24,6 +33,10 @@ void vTaskRead					(void *pvParameters);
 xTaskHandle 					vTaskRead_handle;
 void vTask_Distribution_Cartons	(void *pvParameters);
 xTaskHandle 					vTask_Distribution_Cartons_handle;
+void vTask_Bloqueur				(void *pvParameters);
+xTaskHandle 					vTask_Bloqueur_handle;
+void vTask_Poussoir				(void *pvParameters);
+xTaskHandle 					vTask_Poussoir_handle;
 
 // Kernel objects
 xQueueHandle	 xCommandQueue;
@@ -64,7 +77,9 @@ int main()
 	// Create Tasks
 	xTaskCreate(vTaskWrite, "Task_Write", 128, NULL, 4, &vTaskWrite_handle);
 	xTaskCreate(vTaskRead, "Task_Read", 128, NULL, 3, &vTaskRead_handle);
-	xTaskCreate(vTask_Distribution_Cartons, "Task Distribution Cartons", 128, NULL, 1, &vTask_Distribution_Cartons_handle);
+	xTaskCreate(vTask_Distribution_Cartons, "Task Distribution Cartons", 64, NULL, 1, &vTask_Distribution_Cartons_handle);
+	xTaskCreate(vTask_Bloqueur, "Task Bloqueur", 64, NULL, 1, &vTask_Bloqueur_handle);
+	xTaskCreate(vTask_Poussoir, "Task Poussoir", 64, NULL, 1, &vTask_Poussoir_handle);
 
 	// Start the Scheduler
 	vTaskStartScheduler();
@@ -126,7 +141,7 @@ void vTaskRead (void * pvParameters)
 	com_message_t update_buffer;
 	update_buffer.tag = TAG_UPDATE;
 	subscribe_message_t sub_msg;
-	subscribe_message_t tab_msg[PUB_TABLE_SIZE];
+	subscribe_message_t tab_msg[PUB_TABLE_SIZE] = {0};
 
 	portBASE_TYPE   xStatus;
 
@@ -167,7 +182,7 @@ void vTaskRead (void * pvParameters)
 		{
 			if(FACTORY_IO_Sensors_State_Received() && tab_msg[i].vTask_handle && (FACTORY_IO_Sensor_Get(tab_msg[i].sensor_msk) == (tab_msg[i].sensor_state & tab_msg[i].sensor_msk) ) )
 			{
-				xTaskNotifyGive(tab_msg[i].vTask_handle);
+				xTaskNotifyGiveIndexed(tab_msg[i].vTask_handle, NOTIF_SLOT_FROM_READ);
 				tab_msg[i].vTask_handle = 0;
 				tab_msg[i].sensor_msk = 0x00000000;
 				tab_msg[i].sensor_state = 0x00000000;
@@ -179,48 +194,8 @@ void vTaskRead (void * pvParameters)
 }
 
 /*
- * vTask_Exemple
- */
-/*
-void vTask_Exemple (void *pvParameters)
-{
-	uint32_t values, msk;
-	com_message_t command;
-	subscribe_message_t sub_msg;
-	sub_msg.vTask_handle = vTask1_handle;
-
-	while(1)
-	{
-		// Prepare cmd
-		msk = 0x00000001;
-		values = 0x00000001;
-		FACTORY_IO_Prepare_Queue_Msg(msk, values, command);
-		xQueueSendToBack(xCommandQueue, &command, 0);
-
-		// Subscribe
-		sub_msg.sensor_msk =   0x00000002;
-		sub_msg.sensor_state = 0x00000000;
-		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
-		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-
-		// Prepare cmd
-		msk = 0x00000001;
-		values = 0x00000000;
-		FACTORY_IO_Prepare_Queue_Msg(msk, values, command);
-		xQueueSendToBack(xCommandQueue, &command, 0);
-
-		sub_msg.sensor_msk =   0x00000002;
-		sub_msg.sensor_state = 0x00000002;
-		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
-		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-
-
-	}
-}
-*/
-
-/*
  *	vTask_Distribution_Cartons
+ *	Notif : Read->0 ; Bloqueur->1
  */
 void vTask_Distribution_Cartons (void *pvParameters)
 {
@@ -233,7 +208,7 @@ void vTask_Distribution_Cartons (void *pvParameters)
 	command.msk    = Tapis_Carton_vers_Palettiseur_MSK | Tapis_Distribution_Cartons_MSK | Charger_Palettiseur_MSK;
 	command.values = Tapis_Carton_vers_Palettiseur_ON  | Tapis_Distribution_Cartons_ON  | Charger_Palettiseur_ON ;
 	xQueueSendToBack(xCommandQueue, &command, 0);
-	vTaskDelay(100);
+
 	while(1)
 	{
 		// Enable Distribution carton
@@ -241,16 +216,16 @@ void vTask_Distribution_Cartons (void *pvParameters)
 		command.values = Distribution_Cartons_ON;
 		xQueueSendToBack(xCommandQueue, &command, 0);
 
-		// Count 2 box
-		sub_msg.sensor_msk   = Carton_Envoye_MSK;
-		for( int i=0 ; i<2 ; i++)
+		// Count 2 boxes
+		sub_msg.sensor_msk = Carton_Distribue_MSK;
+		for( int i=0 ; i<2 ; i++ )
 		{
-			sub_msg.sensor_state = Carton_Envoye_OFF;
+			sub_msg.sensor_state = Carton_Distribue_OFF;
 			xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
-			ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-			sub_msg.sensor_state = Carton_Envoye_ON;
+			ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+			sub_msg.sensor_state = Carton_Distribue_ON;
 			xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
-			ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+			ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
 		}
 
 		// Disable Distribution carton
@@ -258,10 +233,102 @@ void vTask_Distribution_Cartons (void *pvParameters)
 		command.values = Distribution_Cartons_OFF;
 		xQueueSendToBack(xCommandQueue, &command, 0);
 
-		vTaskDelay(5000);
+		// Wait for Bloqueur Notif
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_DISTRIBUTION_CARTON_FROM_BLOQUEUR, pdTRUE, portMAX_DELAY);
 	}
 }
 
+/*
+ *	vTask_Bloqueur
+ *	Notif : Read->0 ; Poussoir->1
+ */
+void vTask_Bloqueur (void *pvParameters)
+{
+	com_message_t command;
+	command.tag = TAG_ACTUATORS;
+	subscribe_message_t sub_msg;
+	sub_msg.vTask_handle = vTask_Bloqueur_handle;
+
+	while(1)
+	{
+		// Enable Bloqueur
+		command.msk    = Blocage_Entree_Palettiseur_MSK;
+		command.values = Blocage_Entree_Palettiseur_ON;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Count 2 boxes
+		sub_msg.sensor_msk = Entree_Palettiseur_MSK;
+
+		sub_msg.sensor_state = Entree_Palettiseur_OFF;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+		sub_msg.sensor_state = Entree_Palettiseur_ON;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+		sub_msg.sensor_state = Entree_Palettiseur_OFF;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+
+		// Wait for Poussoir Notif
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_BLOQUEUR_FROM_POUSSOIR, pdTRUE, portMAX_DELAY);
+
+		// Disable Bloqueur
+		command.msk    = Blocage_Entree_Palettiseur_MSK;
+		command.values = Blocage_Entree_Palettiseur_OFF;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Wait for boxes to pass and notify
+		vTaskDelay(2500);
+		xTaskNotifyGiveIndexed(vTask_Distribution_Cartons_handle, NOTIF_SLOT_DISTRIBUTION_CARTON_FROM_BLOQUEUR);
+		xTaskNotifyGiveIndexed(vTask_Poussoir_handle, NOTIF_SLOT_POUSSOIR_FROM_BLOQUEUR);
+	}
+}
+
+/*
+ *	vTask_Poussoir
+ *	Notif : Read->0 ; Bloqueur->1
+ */
+void vTask_Poussoir (void *pvParameters)
+{
+	com_message_t command;
+	command.tag = TAG_ACTUATORS;
+	subscribe_message_t sub_msg;
+	sub_msg.vTask_handle = vTask_Poussoir_handle;
+
+	while(1)
+	{
+		for( int i=0 ; i<3 ; i++ )
+		{
+			// Disable Poussoir
+			command.msk    = Poussoir_MSK;
+			command.values = Poussoir_OFF;
+			xQueueSendToBack(xCommandQueue, &command, 0);
+
+			// Wait for Limite_Poussoir ON
+			sub_msg.sensor_msk = Limite_Poussoir_MSK;
+			sub_msg.sensor_state = Limite_Poussoir_ON;
+			xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+			ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+
+			// Notify Bloqueur
+			xTaskNotifyGiveIndexed(vTask_Bloqueur_handle, NOTIF_SLOT_BLOQUEUR_FROM_POUSSOIR);
+
+			// Wait for Bloqueur Notif
+			ulTaskNotifyTakeIndexed(NOTIF_SLOT_POUSSOIR_FROM_BLOQUEUR, pdTRUE, portMAX_DELAY);
+
+			// Enable Poussoir
+			command.msk    = Poussoir_MSK;
+			command.values = Poussoir_ON;
+			xQueueSendToBack(xCommandQueue, &command, 0);
+
+			// Wait for Limite_Poussoir ON
+			sub_msg.sensor_msk = Limite_Poussoir_MSK;
+			sub_msg.sensor_state = Limite_Poussoir_ON;
+			xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+			ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+		}
+	}
+}
 /*
  * Clock configuration for the Nucleo STM32F072RB board
  * HSE input Bypass Mode            -> 8MHz

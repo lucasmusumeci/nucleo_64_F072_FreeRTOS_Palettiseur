@@ -15,14 +15,14 @@ extern uint8_t	tx_dma_buffer[SIZE_TX_BUFFER];
  * FACTORY_IO_Actuators_Set
  * Prepare le buffer TX_DMA en fonction de la commande recue et de l'etat des capteurs
  */
-void FACTORY_IO_Actuators_Set(com_message_t* msg, uint32_t* sensors_state)
+void FACTORY_IO_Actuators_Set(com_message_t* msg, uint32_t* actuators_state)
 {
 	tx_dma_buffer[0] = TAG_ACTUATORS;
-	*sensors_state = ((~msg->msk) & *sensors_state) | (msg->msk & msg->values);
-	tx_dma_buffer[1] = (*sensors_state & 0x000000FF);
-	tx_dma_buffer[2] = (*sensors_state & 0x0000FF00) >> 8U ;
-	tx_dma_buffer[3] = (*sensors_state & 0x00FF0000) >> 16U;
-	tx_dma_buffer[4] = (*sensors_state & 0xFF000000) >> 24U;
+	*actuators_state = ((~msg->msk) & *actuators_state) | (msg->msk & msg->values);
+	tx_dma_buffer[1] = (*actuators_state & 0x000000FF);
+	tx_dma_buffer[2] = (*actuators_state & 0x0000FF00) >> 8U ;
+	tx_dma_buffer[3] = (*actuators_state & 0x00FF0000) >> 16U;
+	tx_dma_buffer[4] = (*actuators_state & 0xFF000000) >> 24U;
 	tx_dma_buffer[5] = 0x00;
 	tx_dma_buffer[6] = '\n';
 }

@@ -22,8 +22,8 @@
 
 #define SIZE_TX_BUFFER	 	50
 
-#define COMMAND_QUEUE_SIZE 		4
-#define SUBSCRIBE_QUEUE_SIZE   	4
+#define COMMAND_QUEUE_SIZE 		10
+#define SUBSCRIBE_QUEUE_SIZE   	10
 
 // Structures and typedefs
 typedef struct {
@@ -42,6 +42,7 @@ typedef struct
 /*
  * Actuators defines
  */
+#define ACTUATORS_MASK   0x003FFFFF
 
 #define Distribution_Cartons_ON 1<<(0+0)
 #define Distribution_Cartons_OFF 0<<(0+0)
@@ -228,7 +229,7 @@ typedef struct
 /*
  * Prepare le buffer TX_DMA en fonction de la commande recue et de l'etat des capteurs
  */
-void FACTORY_IO_Actuators_Set(com_message_t* msg, uint32_t *sensors_state);
+void FACTORY_IO_Actuators_Set(com_message_t* msg, uint32_t *actuators_state);
 
 /*
  * FACTORY_IO_Sensors_Get
