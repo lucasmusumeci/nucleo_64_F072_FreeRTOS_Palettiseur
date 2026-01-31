@@ -9,7 +9,7 @@
 #include "factory_io.h"
 
 
-extern uint8_t	tx_dma_buffer[SIZE_TX_BUFFER];
+extern uint8_t	tx_dma_buffer[FRAME_LENGTH_ACT];
 
 /*
  * FACTORY_IO_Actuators_Set
@@ -58,10 +58,9 @@ uint8_t	FACTORY_IO_Single_Sensor_Get(uint32_t msk)
 
 uint32_t FACTORY_IO_Sensor_Get(uint32_t msk)
 {
-	uint32_t	sstates;
+	uint32_t sstates = 0x00000000;
 
 	// Build 32-bit sensors states representation
-	sstates = 0x00000000;
 
 	sstates |= rx_dma_buffer[1];
 	sstates |= (rx_dma_buffer[2] <<8U );

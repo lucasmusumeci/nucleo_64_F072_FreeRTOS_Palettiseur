@@ -18,10 +18,13 @@
 #define NOTIF_SLOT_BLOQUEUR_FROM_POUSSOIR				1
 // Task Poussoir
 #define NOTIF_SLOT_POUSSOIR_FROM_BLOQUEUR 				1
+#define NOTIF_SLOT_POUSSOIR_FROM_PORTE					2
+// Task Porte
+#define NOTIF_SLOT_PORTE_FROM_POUSSOIR					1
 
 // Global variables
 uint8_t	rx_dma_buffer[FRAME_LENGTH];
-uint8_t	tx_dma_buffer[SIZE_TX_BUFFER];
+uint8_t	tx_dma_buffer[FRAME_LENGTH_ACT];
 
 // Static functions
 static void SystemClock_Config(void);
@@ -37,6 +40,8 @@ void vTask_Bloqueur				(void *pvParameters);
 xTaskHandle 					vTask_Bloqueur_handle;
 void vTask_Poussoir				(void *pvParameters);
 xTaskHandle 					vTask_Poussoir_handle;
+void vTask_Porte				(void *pvParameters);
+xTaskHandle 					vTask_Porte_handle;
 
 // Kernel objects
 xQueueHandle	 xCommandQueue;
@@ -60,8 +65,12 @@ int main()
 	// Wait here for user button
 	while(BSP_PB_GetState() == 0);
 
+	// Adjust Systick prescaler before Tracing starts
+	// Not doing this produces wrong time scale in Tracealyzer
+	SysTick_Config(SystemCoreClock/1000);
+
 	// Start Trace Recording
-	xTraceEnable(TRC_START);	// <- Recorder starts now
+	xTraceEnable(TRC_START);
 
     // Create Queue
 	xCommandQueue = xQueueCreate(COMMAND_QUEUE_SIZE, sizeof(com_message_t));
@@ -69,17 +78,18 @@ int main()
 	// Create Semaphore object
 	xSem_DMA_TX_TC  = xSemaphoreCreateBinary();
 
-	// Give a nice name to the Semaphore in the trace recorder
-	vTraceSetSemaphoreName(xSem_DMA_TX_TC, "xSEM_DMA_TX_TC");
-	vTraceSetQueueName(xCommandQueue, "Command Queue");
-	vTraceSetQueueName(xSubscribeQueue, "Subscribe Queue");
+	// Give a nice names in the trace recorder
+	vTraceSetSemaphoreName(xSem_DMA_TX_TC, "xSEM_DMA_TX");
+	vTraceSetQueueName(xCommandQueue, "Command Q");
+	vTraceSetQueueName(xSubscribeQueue, "Subscribe Q");
 
 	// Create Tasks
-	xTaskCreate(vTaskWrite, "Task_Write", 128, NULL, 4, &vTaskWrite_handle);
-	xTaskCreate(vTaskRead, "Task_Read", 128, NULL, 3, &vTaskRead_handle);
-	xTaskCreate(vTask_Distribution_Cartons, "Task Distribution Cartons", 64, NULL, 1, &vTask_Distribution_Cartons_handle);
-	xTaskCreate(vTask_Bloqueur, "Task Bloqueur", 64, NULL, 1, &vTask_Bloqueur_handle);
-	xTaskCreate(vTask_Poussoir, "Task Poussoir", 64, NULL, 1, &vTask_Poussoir_handle);
+	xTaskCreate(vTaskWrite, "Write", 128, NULL, 3, &vTaskWrite_handle);
+	xTaskCreate(vTaskRead, "Read", 128, NULL, 4, &vTaskRead_handle);
+	xTaskCreate(vTask_Distribution_Cartons, "DistriCartons", 128, NULL, 2, &vTask_Distribution_Cartons_handle);
+	xTaskCreate(vTask_Bloqueur, "Bloqueur", 128, NULL, 2, &vTask_Bloqueur_handle);
+	xTaskCreate(vTask_Poussoir, "Poussoir", 128, NULL, 2, &vTask_Poussoir_handle);
+	xTaskCreate(vTask_Porte, "Porte", 128, NULL, 2, &vTask_Porte_handle);
 
 	// Start the Scheduler
 	vTaskStartScheduler();
@@ -148,7 +158,7 @@ void vTaskRead (void * pvParameters)
 	portTickType	xLastWakeTime;
 	xLastWakeTime = xTaskGetTickCount();
 
-	uint8_t index_empty = 0;
+	uint8_t index_add_msg;
 
 	while(1)
 	{
@@ -159,32 +169,37 @@ void vTaskRead (void * pvParameters)
 
 		if (xStatus == pdPASS)
 		{
-			uint8_t msg_in_tab = 0;
-			for (int i=0 ; i<PUB_TABLE_SIZE ; i++)
+			index_add_msg = PUB_TABLE_SIZE; // index == PUB_TABLE_MSG <=> Plein
+			for ( uint8_t i=0 ; i<PUB_TABLE_SIZE ; i++ )
 			{
-				if (sub_msg.vTask_handle == tab_msg[i].vTask_handle
-						&& sub_msg.sensor_msk == tab_msg[i].sensor_msk
-						&& sub_msg.sensor_state == tab_msg[i].sensor_state) msg_in_tab = 1;
-				else if (tab_msg[i].vTask_handle == 0 && i<index_empty) index_empty = i;
-			}
-
-			if (!msg_in_tab)
-			{
-				if (index_empty < PUB_TABLE_SIZE)
+				// If we find a entry from same task and same msk we replace it by the new one
+				if (sub_msg.vTask_handle == tab_msg[i].vTask_handle && sub_msg.sensor_msk == tab_msg[i].sensor_msk)
 				{
-					tab_msg[index_empty] = sub_msg;
-					index_empty = PUB_TABLE_SIZE; // Taille tab_msg => Plein
+					index_add_msg = i;
+				}
+				// Else we find the first empty slot
+				else if (tab_msg[i].vTask_handle == 0 && index_add_msg == PUB_TABLE_SIZE)
+				{
+					index_add_msg = i;
 				}
 			}
+
+			// If a slot was found, we add the msg
+			if (index_add_msg < PUB_TABLE_SIZE)
+			{
+				tab_msg[index_add_msg] = sub_msg;
+			}
+
 		}
 
-		for (int i=0 ; i<PUB_TABLE_SIZE ; i++)
+		for ( uint8_t i=0 ; i<PUB_TABLE_SIZE ; i++ )
 		{
-			if(FACTORY_IO_Sensors_State_Received() && tab_msg[i].vTask_handle && (FACTORY_IO_Sensor_Get(tab_msg[i].sensor_msk) == (tab_msg[i].sensor_state & tab_msg[i].sensor_msk) ) )
+
+			if(FACTORY_IO_Sensors_State_Received() && tab_msg[i].vTask_handle && ((FACTORY_IO_Sensor_Get(tab_msg[i].sensor_msk) == (tab_msg[i].sensor_state & tab_msg[i].sensor_msk)) ) )
 			{
 				xTaskNotifyGiveIndexed(tab_msg[i].vTask_handle, NOTIF_SLOT_FROM_READ);
 				tab_msg[i].vTask_handle = 0;
-				tab_msg[i].sensor_msk = 0x00000000;
+				tab_msg[i].sensor_msk   = 0x00000000;
 				tab_msg[i].sensor_state = 0x00000000;
 			}
 		}
@@ -218,7 +233,7 @@ void vTask_Distribution_Cartons (void *pvParameters)
 
 		// Count 2 boxes
 		sub_msg.sensor_msk = Carton_Distribue_MSK;
-		for( int i=0 ; i<2 ; i++ )
+		for( uint8_t i=0 ; i<2 ; i++ )
 		{
 			sub_msg.sensor_state = Carton_Distribue_OFF;
 			xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
@@ -233,7 +248,7 @@ void vTask_Distribution_Cartons (void *pvParameters)
 		command.values = Distribution_Cartons_OFF;
 		xQueueSendToBack(xCommandQueue, &command, 0);
 
-		// Wait for Bloqueur Notif
+		// Wait for Notif Bloqueur
 		ulTaskNotifyTakeIndexed(NOTIF_SLOT_DISTRIBUTION_CARTON_FROM_BLOQUEUR, pdTRUE, portMAX_DELAY);
 	}
 }
@@ -269,7 +284,7 @@ void vTask_Bloqueur (void *pvParameters)
 		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
 		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
 
-		// Wait for Poussoir Notif
+		// Wait for Notif Poussoir
 		ulTaskNotifyTakeIndexed(NOTIF_SLOT_BLOQUEUR_FROM_POUSSOIR, pdTRUE, portMAX_DELAY);
 
 		// Disable Bloqueur
@@ -286,7 +301,7 @@ void vTask_Bloqueur (void *pvParameters)
 
 /*
  *	vTask_Poussoir
- *	Notif : Read->0 ; Bloqueur->1
+ *	Notif : Read->0 ; Bloqueur->1 ; Porte->2
  */
 void vTask_Poussoir (void *pvParameters)
 {
@@ -297,7 +312,10 @@ void vTask_Poussoir (void *pvParameters)
 
 	while(1)
 	{
-		for( int i=0 ; i<3 ; i++ )
+		// Wait for Notif Porte
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_POUSSOIR_FROM_PORTE, pdTRUE, portMAX_DELAY);
+
+		for( uint8_t i=0 ; i<3 ; i++ )
 		{
 			// Disable Poussoir
 			command.msk    = Poussoir_MSK;
@@ -327,8 +345,83 @@ void vTask_Poussoir (void *pvParameters)
 			xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
 			ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
 		}
+
+		// Notify Porte
+		xTaskNotifyGiveIndexed(vTask_Porte_handle, NOTIF_SLOT_PORTE_FROM_POUSSOIR);
 	}
 }
+
+/*
+ *	vTask_Porte
+ *	Notif : Read->0 ; Poussoir->1
+ */
+void vTask_Porte (void *pvParameters)
+{
+	com_message_t command;
+	command.tag = TAG_ACTUATORS;
+	subscribe_message_t sub_msg;
+	sub_msg.vTask_handle = vTask_Porte_handle;
+
+	while(1)
+	{
+		// Disable Clamp
+		command.msk    = Clamp_MSK;
+		command.values = Clamp_OFF;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Disable Porte
+		command.msk    = Porte_MSK;
+		command.values = Porte_OFF;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Wait for Limite Porte OFF
+		sub_msg.sensor_msk = Limite_Porte_MSK;
+		sub_msg.sensor_state = Limite_Porte_OFF;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, 500); // Small delay if we miss the event
+		// Wait for Limite Porte ON
+		sub_msg.sensor_msk = Limite_Porte_MSK;
+		sub_msg.sensor_state = Limite_Porte_ON;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+
+		// Notify Poussoir
+		xTaskNotifyGiveIndexed(vTask_Poussoir_handle, NOTIF_SLOT_POUSSOIR_FROM_PORTE);
+
+		// Wait for Notif Poussoir
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_PORTE_FROM_POUSSOIR, pdTRUE, portMAX_DELAY);
+
+		// Enable Clamp
+		command.msk    = Clamp_MSK;
+		command.values = Clamp_ON;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Wait for Clamped
+		sub_msg.sensor_msk = Clamped_MSK;
+		sub_msg.sensor_state = Clamped_ON;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+
+		// Enable Porte
+		command.msk    = Porte_MSK;
+		command.values = Porte_ON;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Wait for Limite Porte OFF
+		sub_msg.sensor_msk = Limite_Porte_MSK;
+		sub_msg.sensor_state = Limite_Porte_OFF;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, 500); // Small delay if we miss the event
+		// Wait for Limite Porte ON
+		sub_msg.sensor_msk = Limite_Porte_MSK;
+		sub_msg.sensor_state = Limite_Porte_ON;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+
+		vTaskDelay(2000);
+	}
+}
+
 /*
  * Clock configuration for the Nucleo STM32F072RB board
  * HSE input Bypass Mode            -> 8MHz

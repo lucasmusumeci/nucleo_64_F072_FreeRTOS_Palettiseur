@@ -114,7 +114,7 @@ uint8_t BSP_PB_GetState()
  */
 
 extern uint8_t rx_dma_buffer[FRAME_LENGTH];
-extern uint8_t tx_dma_buffer[SIZE_TX_BUFFER];
+extern uint8_t tx_dma_buffer[FRAME_LENGTH_ACT];
 void BSP_Console_Init()
 {
 	// Enable GPIOA clock

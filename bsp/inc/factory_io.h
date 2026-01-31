@@ -20,8 +20,6 @@
 #define	TAG_ACTUATORS		0xAD
 #define TAG_UPDATE			0xA3
 
-#define SIZE_TX_BUFFER	 	50
-
 #define COMMAND_QUEUE_SIZE 		10
 #define SUBSCRIBE_QUEUE_SIZE   	10
 
@@ -42,8 +40,6 @@ typedef struct
 /*
  * Actuators defines
  */
-#define ACTUATORS_MASK   0x003FFFFF
-
 #define Distribution_Cartons_ON 1<<(0+0)
 #define Distribution_Cartons_OFF 0<<(0+0)
 #define Distribution_Cartons_MSK 1<<(0+0)
