@@ -100,17 +100,22 @@ void HardFault_Handler(void)
 /*  file (startup_stm32f0xx.s).                                               */
 /******************************************************************************/
 
-extern xSemaphoreHandle xSem_DMA_TX_TC;
+extern xTaskHandle 	vTaskWrite_handle;
 void DMA1_Channel4_5_6_7_IRQHandler()
 {
+	portBASE_TYPE xHigherPriorityTaskWoken = pdFALSE;
+
 	// Test for Channel 4 Transfer Complete
 	if ((DMA1->ISR & DMA_ISR_TCIF4) == DMA_ISR_TCIF4)
 	{
 		// Clear the interrupt pending bit
 		DMA1->IFCR |= DMA_IFCR_CTCIF4;
 
-		// Send notification to vTaskWrite
-		xSemaphoreGiveFromISR(xSem_DMA_TX_TC, NULL);
+		// Notify vTaskWrite
+		vTaskNotifyGiveIndexedFromISR(vTaskWrite_handle, 0, &xHigherPriorityTaskWoken);
+
+	    // Perform a context switch to the waiting task
+	    portEND_SWITCHING_ISR(xHigherPriorityTaskWoken);
 	}
 }
 

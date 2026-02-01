@@ -11,16 +11,25 @@
 #define PUB_TABLE_SIZE 10
 
 // Notification slots defines
-#define NOTIF_SLOT_FROM_READ 							0
+#define NOTIF_SLOT_FROM_READ 										0
+#define NOTIF_SLOT_WRITE_FROM_DMA_TX_TC								0
 // Task Distribution Cartons
-#define NOTIF_SLOT_DISTRIBUTION_CARTON_FROM_BLOQUEUR 	1
+#define NOTIF_SLOT_DISTRIBUTION_CARTON_FROM_BLOQUEUR 				1
 // Task Bloqueur
-#define NOTIF_SLOT_BLOQUEUR_FROM_POUSSOIR				1
+#define NOTIF_SLOT_BLOQUEUR_FROM_POUSSOIR							1
 // Task Poussoir
-#define NOTIF_SLOT_POUSSOIR_FROM_BLOQUEUR 				1
-#define NOTIF_SLOT_POUSSOIR_FROM_PORTE					2
+#define NOTIF_SLOT_POUSSOIR_FROM_BLOQUEUR 							1
+#define NOTIF_SLOT_POUSSOIR_FROM_PORTE								2
 // Task Porte
-#define NOTIF_SLOT_PORTE_FROM_POUSSOIR					1
+#define NOTIF_SLOT_PORTE_FROM_POUSSOIR								1
+#define NOTIF_SLOT_PORTE_FROM_ASCENSEUR								2
+// Task Ascenseur
+#define NOTIF_SLOT_ASCENSEUR_FROM_PORTE								1
+#define NOTIF_SLOT_ASCENSEUR_FROM_CHARGEMENT_PALETTES				2
+// Task Chargement Palettes
+#define NOTIF_SLOT_CHARGEMENT_PALETTES_FROM_ASCENSEUR				1
+// Task Distribution Palettes
+#define NOTIF_SLOT_DISTRIBUTION_PALETTES_FROM_CHARGEMENT_PALETTES	1
 
 // Global variables
 uint8_t	rx_dma_buffer[FRAME_LENGTH];
@@ -30,23 +39,29 @@ uint8_t	tx_dma_buffer[FRAME_LENGTH_ACT];
 static void SystemClock_Config(void);
 
 // FreeRTOS tasks
-void vTaskWrite					(void *pvParameters);
-xTaskHandle 					vTaskWrite_handle;
-void vTaskRead					(void *pvParameters);
-xTaskHandle 					vTaskRead_handle;
-void vTask_Distribution_Cartons	(void *pvParameters);
-xTaskHandle 					vTask_Distribution_Cartons_handle;
-void vTask_Bloqueur				(void *pvParameters);
-xTaskHandle 					vTask_Bloqueur_handle;
-void vTask_Poussoir				(void *pvParameters);
-xTaskHandle 					vTask_Poussoir_handle;
-void vTask_Porte				(void *pvParameters);
-xTaskHandle 					vTask_Porte_handle;
+void vTaskWrite						(void *pvParameters);
+xTaskHandle 						vTaskWrite_handle;
+void vTaskRead						(void *pvParameters);
+xTaskHandle 						vTaskRead_handle;
+void vTask_Distribution_Cartons		(void *pvParameters);
+xTaskHandle 						vTask_Distribution_Cartons_handle;
+void vTask_Bloqueur					(void *pvParameters);
+xTaskHandle 						vTask_Bloqueur_handle;
+void vTask_Poussoir					(void *pvParameters);
+xTaskHandle 						vTask_Poussoir_handle;
+void vTask_Porte					(void *pvParameters);
+xTaskHandle 						vTask_Porte_handle;
+void vTask_Ascenseur				(void *pvParameters);
+xTaskHandle 						vTask_Ascenseur_handle;
+void vTask_Chargement_Palettes		(void *pvParameters);
+xTaskHandle 						vTask_Chargement_Palettes_handle;
+void vTask_Distribution_Palettes	(void *pvParameters);
+xTaskHandle 						vTask_Distribution_Palettes_handle;
+
 
 // Kernel objects
 xQueueHandle	 xCommandQueue;
 xQueueHandle	 xSubscribeQueue;
-xSemaphoreHandle xSem_DMA_TX_TC;
 
 // Main function
 int main()
@@ -75,21 +90,21 @@ int main()
     // Create Queue
 	xCommandQueue = xQueueCreate(COMMAND_QUEUE_SIZE, sizeof(com_message_t));
 	xSubscribeQueue = xQueueCreate(SUBSCRIBE_QUEUE_SIZE, sizeof(subscribe_message_t));
-	// Create Semaphore object
-	xSem_DMA_TX_TC  = xSemaphoreCreateBinary();
 
 	// Give a nice names in the trace recorder
-	vTraceSetSemaphoreName(xSem_DMA_TX_TC, "xSEM_DMA_TX");
 	vTraceSetQueueName(xCommandQueue, "Command Q");
 	vTraceSetQueueName(xSubscribeQueue, "Subscribe Q");
 
 	// Create Tasks
-	xTaskCreate(vTaskWrite, "Write", 128, NULL, 3, &vTaskWrite_handle);
+	xTaskCreate(vTaskWrite, "Write", 80, NULL, 3, &vTaskWrite_handle);
 	xTaskCreate(vTaskRead, "Read", 128, NULL, 4, &vTaskRead_handle);
-	xTaskCreate(vTask_Distribution_Cartons, "DistriCartons", 128, NULL, 2, &vTask_Distribution_Cartons_handle);
-	xTaskCreate(vTask_Bloqueur, "Bloqueur", 128, NULL, 2, &vTask_Bloqueur_handle);
-	xTaskCreate(vTask_Poussoir, "Poussoir", 128, NULL, 2, &vTask_Poussoir_handle);
-	xTaskCreate(vTask_Porte, "Porte", 128, NULL, 2, &vTask_Porte_handle);
+	xTaskCreate(vTask_Distribution_Cartons, "DistriCartons", 100, NULL, 2, &vTask_Distribution_Cartons_handle);
+	xTaskCreate(vTask_Bloqueur, "Bloqueur", 100, NULL, 2, &vTask_Bloqueur_handle);
+	xTaskCreate(vTask_Poussoir, "Poussoir", 100, NULL, 2, &vTask_Poussoir_handle);
+	xTaskCreate(vTask_Porte, "Porte", 100, NULL, 2, &vTask_Porte_handle);
+	xTaskCreate(vTask_Ascenseur, "Ascenseur", 100, NULL, 2, &vTask_Ascenseur_handle);
+	xTaskCreate(vTask_Chargement_Palettes, "ChargePalettes", 100, NULL, 2, &vTask_Chargement_Palettes_handle);
+	xTaskCreate(vTask_Distribution_Palettes, "DistriPalettes", 64, NULL, 2, &vTask_Distribution_Palettes_handle);
 
 	// Start the Scheduler
 	vTaskStartScheduler();
@@ -137,7 +152,7 @@ void vTaskWrite (void *pvParameters)
 		// Enable USART2 DMA Request on TX (Temporary)
 		USART2->CR3 |= USART_CR3_DMAT;
 
-		xSemaphoreTake(xSem_DMA_TX_TC, portMAX_DELAY);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_WRITE_FROM_DMA_TX_TC, pdTRUE, portMAX_DELAY);
 
 		// Disable DMA1 Channel 4
 		DMA1_Channel4->CCR &= ~DMA_CCR_EN;
@@ -210,7 +225,6 @@ void vTaskRead (void * pvParameters)
 
 /*
  *	vTask_Distribution_Cartons
- *	Notif : Read->0 ; Bloqueur->1
  */
 void vTask_Distribution_Cartons (void *pvParameters)
 {
@@ -255,7 +269,6 @@ void vTask_Distribution_Cartons (void *pvParameters)
 
 /*
  *	vTask_Bloqueur
- *	Notif : Read->0 ; Poussoir->1
  */
 void vTask_Bloqueur (void *pvParameters)
 {
@@ -293,7 +306,7 @@ void vTask_Bloqueur (void *pvParameters)
 		xQueueSendToBack(xCommandQueue, &command, 0);
 
 		// Wait for boxes to pass and notify
-		vTaskDelay(2500);
+		vTaskDelay(3000);
 		xTaskNotifyGiveIndexed(vTask_Distribution_Cartons_handle, NOTIF_SLOT_DISTRIBUTION_CARTON_FROM_BLOQUEUR);
 		xTaskNotifyGiveIndexed(vTask_Poussoir_handle, NOTIF_SLOT_POUSSOIR_FROM_BLOQUEUR);
 	}
@@ -301,7 +314,6 @@ void vTask_Bloqueur (void *pvParameters)
 
 /*
  *	vTask_Poussoir
- *	Notif : Read->0 ; Bloqueur->1 ; Porte->2
  */
 void vTask_Poussoir (void *pvParameters)
 {
@@ -353,7 +365,6 @@ void vTask_Poussoir (void *pvParameters)
 
 /*
  *	vTask_Porte
- *	Notif : Read->0 ; Poussoir->1
  */
 void vTask_Porte (void *pvParameters)
 {
@@ -402,6 +413,9 @@ void vTask_Porte (void *pvParameters)
 		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
 		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
 
+		// Wait for Notif Ascenseur
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_PORTE_FROM_ASCENSEUR, pdTRUE, portMAX_DELAY);
+
 		// Enable Porte
 		command.msk    = Porte_MSK;
 		command.values = Porte_ON;
@@ -418,10 +432,191 @@ void vTask_Porte (void *pvParameters)
 		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
 		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
 
-		vTaskDelay(2000);
+		// Notify Ascenseur
+		xTaskNotifyGiveIndexed(vTask_Ascenseur_handle, NOTIF_SLOT_ASCENSEUR_FROM_PORTE);
+
+		// Wait for Notif Ascenseur (to avoid crushing boxes)
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_PORTE_FROM_ASCENSEUR, pdTRUE, portMAX_DELAY);
 	}
 }
 
+/*
+ *	vTask_Ascenseur
+ */
+void vTask_Ascenseur (void *pvParameters)
+{
+	com_message_t command;
+	command.tag = TAG_ACTUATORS;
+	subscribe_message_t sub_msg;
+	sub_msg.vTask_handle = vTask_Ascenseur_handle;
+
+	while(1)
+	{
+		// Wait for Notif Chargement Palettes
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_ASCENSEUR_FROM_CHARGEMENT_PALETTES, pdTRUE, portMAX_DELAY);
+
+		// Enable Monter Ascenseur & Disable Descendre Ascenseur & Enable Ascenseur To Limit
+		command.msk    = Monter_Ascenseur_MSK | Descendre_Ascenseur_MSK | Ascenseur_To_Limit_MSK;
+		command.values = Monter_Ascenseur_ON  | Descendre_Ascenseur_OFF | Ascenseur_To_Limit_ON;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Wait for Ascenseur Etage 1 ON
+		sub_msg.sensor_msk = Ascenseur_Etage_1_MSK;
+		sub_msg.sensor_state = Ascenseur_Etage_1_ON;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+
+		// Disable Ascenseur To Limit & Disable Monter Ascenseur
+		command.msk    = Ascenseur_To_Limit_MSK | Monter_Ascenseur_MSK;
+		command.values = Ascenseur_To_Limit_OFF | Monter_Ascenseur_OFF;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Notify Porte
+		xTaskNotifyGiveIndexed(vTask_Porte_handle, NOTIF_SLOT_PORTE_FROM_ASCENSEUR);
+
+		// Wait for Notif Porte
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_ASCENSEUR_FROM_PORTE, pdTRUE, portMAX_DELAY);
+
+		// Enable Descendre Ascenseur
+		command.msk    = Descendre_Ascenseur_MSK;
+		command.values = Descendre_Ascenseur_ON;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Wait for Ascenseur Etage 1 OFF & Ascenseur Etage 2 ON
+		sub_msg.sensor_msk   = Ascenseur_Etage_1_MSK | Ascenseur_Etage_2_MSK;
+		sub_msg.sensor_state = Ascenseur_Etage_1_OFF | Ascenseur_Etage_2_ON;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+
+		// Add a small delay to be sure the boxes won't get crushed
+		vTaskDelay(1000);
+
+		// Notify Porte (to avoid crushing boxes)
+		xTaskNotifyGiveIndexed(vTask_Porte_handle, NOTIF_SLOT_PORTE_FROM_ASCENSEUR);
+
+		// Enable Ascenseur To Limit & Disable Descendre Ascenseur
+		command.msk    = Ascenseur_To_Limit_MSK | Descendre_Ascenseur_MSK;
+		command.values = Ascenseur_To_Limit_ON  | Descendre_Ascenseur_OFF;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Notify Porte
+		xTaskNotifyGiveIndexed(vTask_Porte_handle, NOTIF_SLOT_PORTE_FROM_ASCENSEUR);
+
+		// Wait for Notif Porte
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_ASCENSEUR_FROM_PORTE, pdTRUE, portMAX_DELAY);
+
+		// Enable Descendre Ascenseur
+		command.msk    = Descendre_Ascenseur_MSK;
+		command.values = Descendre_Ascenseur_ON;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Wait for Ascenseur Etage RDC ON
+		sub_msg.sensor_msk = Ascenseur_Etage_RDC_MSK;
+		sub_msg.sensor_state = Ascenseur_Etage_RDC_ON;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+
+		// Notify Porte (to avoid crushing boxes)
+		xTaskNotifyGiveIndexed(vTask_Porte_handle, NOTIF_SLOT_PORTE_FROM_ASCENSEUR);
+
+		// Notify Chargement Palettes
+		xTaskNotifyGiveIndexed(vTask_Chargement_Palettes_handle, NOTIF_SLOT_CHARGEMENT_PALETTES_FROM_ASCENSEUR);
+	}
+}
+
+/*
+ *	vTask_Chargement_Palettes
+ */
+void vTask_Chargement_Palettes (void *pvParameters)
+{
+	com_message_t command;
+	command.tag = TAG_ACTUATORS;
+	subscribe_message_t sub_msg;
+	sub_msg.vTask_handle = vTask_Chargement_Palettes_handle;
+
+	while(1)
+	{
+		// Disable Charger Palette
+		command.msk    = Charger_Palette_MSK;
+		command.values = Charger_Palette_OFF;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Wait for Entree Palette ON
+		sub_msg.sensor_msk = Entree_Palette_MSK;
+		sub_msg.sensor_state = Entree_Palette_ON;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+
+		// Enable Charger Palette
+		command.msk    = Charger_Palette_MSK;
+		command.values = Charger_Palette_ON;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Wait for Entree Palette OFF
+		sub_msg.sensor_msk = Entree_Palette_MSK;
+		sub_msg.sensor_state = Entree_Palette_OFF;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+
+		// Disable Charger Palette
+		command.msk    = Charger_Palette_MSK;
+		command.values = Charger_Palette_OFF;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Notify Ascenseur
+		xTaskNotifyGiveIndexed(vTask_Ascenseur_handle, NOTIF_SLOT_ASCENSEUR_FROM_CHARGEMENT_PALETTES);
+
+		// Wait for Notif Ascenseur
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_CHARGEMENT_PALETTES_FROM_ASCENSEUR, pdTRUE, portMAX_DELAY);
+
+		// Enable Charger Palette
+		command.msk    = Charger_Palette_MSK;
+		command.values = Charger_Palette_ON;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Wait for Sortie Palette OFF
+		sub_msg.sensor_msk = Sortie_Palette_MSK;
+		sub_msg.sensor_state = Sortie_Palette_OFF;
+		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
+
+		// Notify Distribution Palettes
+		xTaskNotifyGiveIndexed(vTask_Distribution_Palettes_handle, NOTIF_SLOT_DISTRIBUTION_PALETTES_FROM_CHARGEMENT_PALETTES);
+	}
+}
+
+/*
+ *	vTask_Distribution_Palettes
+ */
+void vTask_Distribution_Palettes (void *pvParameters)
+{
+	com_message_t command;
+	command.tag = TAG_ACTUATORS;
+
+	// Enable all conveyers
+	command.msk    = Tapis_Distribution_Palette_MSK | Tapis_Palette_vers_Ascenseur_MSK | Tapis_Fin_MSK | Remover_MSK;
+	command.values = Tapis_Distribution_Palette_ON  | Tapis_Palette_vers_Ascenseur_ON  | Tapis_Fin_ON  | Remover_ON;
+	xQueueSendToBack(xCommandQueue, &command, 0);
+
+	while(1)
+	{
+		// Enable Distribution Palette
+		command.msk    = Distribution_Palette_MSK;
+		command.values = Distribution_Palette_ON;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Give it time to spawn
+		vTaskDelay(1000);
+
+		// Disable Distribution Palette
+		command.msk    = Distribution_Palette_MSK;
+		command.values = Distribution_Palette_OFF;
+		xQueueSendToBack(xCommandQueue, &command, 0);
+
+		// Wait for Notif Chargement Palettes
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_DISTRIBUTION_PALETTES_FROM_CHARGEMENT_PALETTES, pdTRUE, portMAX_DELAY);
+	}
+}
 /*
  * Clock configuration for the Nucleo STM32F072RB board
  * HSE input Bypass Mode            -> 8MHz
