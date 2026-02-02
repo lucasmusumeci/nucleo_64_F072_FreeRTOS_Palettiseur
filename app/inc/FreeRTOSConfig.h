@@ -35,7 +35,7 @@ extern uint32_t    SystemCoreClock;
 #define configUSE_TICKLESS_IDLE                     0
 #define configCPU_CLOCK_HZ                          ( SystemCoreClock )
 #define configTICK_RATE_HZ                          ( ( TickType_t ) 1000 )
-#define configMAX_PRIORITIES                        5
+#define configMAX_PRIORITIES                        10
 #define configMINIMAL_STACK_SIZE                    ( ( uint16_t ) 128 )
 #define configMAX_TASK_NAME_LEN                     16
 #define configUSE_16_BIT_TICKS                      0
@@ -60,7 +60,7 @@ extern uint32_t    SystemCoreClock;
 #define configSTACK_ALLOCATION_FROM_SEPARATE_HEAP   0
 #define configENABLE_HEAP_PROTECTOR                 0
 /* Hook function related definitions. */
-#define configUSE_IDLE_HOOK                         0
+#define configUSE_IDLE_HOOK                         1
 #define configUSE_TICK_HOOK                         0
 #define configCHECK_FOR_STACK_OVERFLOW              0
 #define configUSE_MALLOC_FAILED_HOOK                0
@@ -68,7 +68,7 @@ extern uint32_t    SystemCoreClock;
 #define configUSE_SB_COMPLETED_CALLBACK             0
 /* Run time and task stats gathering related definitions. */
 #define configGENERATE_RUN_TIME_STATS               0
-#define configUSE_TRACE_FACILITY                    1
+#define configUSE_TRACE_FACILITY                    0
 #define configUSE_STATS_FORMATTING_FUNCTIONS        0
 /* Co-routine related definitions. */
 #define configUSE_CO_ROUTINES                       0
@@ -79,7 +79,7 @@ extern uint32_t    SystemCoreClock;
 #define configTIMER_QUEUE_LENGTH                    10
 #define configTIMER_TASK_STACK_DEPTH                configMINIMAL_STACK_SIZE
 /* Interrupt nesting behavior configuration. */
-#define configMAX_API_CALL_INTERRUPT_PRIORITY       5
+#define configMAX_API_CALL_INTERRUPT_PRIORITY       10
 /* Define to trap errors during development. */
 #define configASSERT(x) if( ( x ) == 0 ) { taskDISABLE_INTERRUPTS(); for( ;; ); }
 // #define configASSERT(x) if( ( x ) == 0 ) vAssertCalled( __FILE__, __LINE__ )

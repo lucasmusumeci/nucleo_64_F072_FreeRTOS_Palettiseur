@@ -67,7 +67,7 @@ xQueueHandle	 xSubscribeQueue;
 int main()
 {
 	// Configure System Clock
-	SystemClock_Config();
+	//SystemClock_Config();
 
 	// Initialize LED & Button pin
 	BSP_LED_Init();
@@ -82,29 +82,29 @@ int main()
 
 	// Adjust Systick prescaler before Tracing starts
 	// Not doing this produces wrong time scale in Tracealyzer
-	SysTick_Config(SystemCoreClock/1000);
+	//SysTick_Config(SystemCoreClock/1000);
 
 	// Start Trace Recording
-	xTraceEnable(TRC_START);
+	//xTraceEnable(TRC_START);
 
     // Create Queue
 	xCommandQueue = xQueueCreate(COMMAND_QUEUE_SIZE, sizeof(com_message_t));
 	xSubscribeQueue = xQueueCreate(SUBSCRIBE_QUEUE_SIZE, sizeof(subscribe_message_t));
 
 	// Give a nice names in the trace recorder
-	vTraceSetQueueName(xCommandQueue, "Command Q");
-	vTraceSetQueueName(xSubscribeQueue, "Subscribe Q");
+	//vTraceSetQueueName(xCommandQueue, "Command Q");
+	//vTraceSetQueueName(xSubscribeQueue, "Subscribe Q");
 
 	// Create Tasks
-	xTaskCreate(vTaskWrite, "Write", 80, NULL, 3, &vTaskWrite_handle);
-	xTaskCreate(vTaskRead, "Read", 128, NULL, 4, &vTaskRead_handle);
-	xTaskCreate(vTask_Distribution_Cartons, "DistriCartons", 100, NULL, 2, &vTask_Distribution_Cartons_handle);
-	xTaskCreate(vTask_Bloqueur, "Bloqueur", 100, NULL, 2, &vTask_Bloqueur_handle);
-	xTaskCreate(vTask_Poussoir, "Poussoir", 100, NULL, 2, &vTask_Poussoir_handle);
-	xTaskCreate(vTask_Porte, "Porte", 100, NULL, 2, &vTask_Porte_handle);
-	xTaskCreate(vTask_Ascenseur, "Ascenseur", 100, NULL, 2, &vTask_Ascenseur_handle);
-	xTaskCreate(vTask_Chargement_Palettes, "ChargePalettes", 100, NULL, 2, &vTask_Chargement_Palettes_handle);
-	xTaskCreate(vTask_Distribution_Palettes, "DistriPalettes", 64, NULL, 2, &vTask_Distribution_Palettes_handle);
+	xTaskCreate(vTaskWrite, "Write", 96, NULL, 8, &vTaskWrite_handle);
+	xTaskCreate(vTaskRead, "Read", 128, NULL, 9, &vTaskRead_handle);
+	xTaskCreate(vTask_Distribution_Cartons, "DistriCartons", 96, NULL, 3, &vTask_Distribution_Cartons_handle);
+	xTaskCreate(vTask_Bloqueur, "Bloqueur", 96, NULL, 4, &vTask_Bloqueur_handle);
+	xTaskCreate(vTask_Poussoir, "Poussoir", 96, NULL, 5, &vTask_Poussoir_handle);
+	xTaskCreate(vTask_Porte, "Porte", 96, NULL, 7, &vTask_Porte_handle);
+	xTaskCreate(vTask_Ascenseur, "Ascenseur", 96, NULL, 6, &vTask_Ascenseur_handle);
+	xTaskCreate(vTask_Chargement_Palettes, "ChargePalettes", 96, NULL, 2, &vTask_Chargement_Palettes_handle);
+	xTaskCreate(vTask_Distribution_Palettes, "DistriPalettes", 96, NULL, 1, &vTask_Distribution_Palettes_handle);
 
 	// Start the Scheduler
 	vTaskStartScheduler();
@@ -192,7 +192,7 @@ void vTaskRead (void * pvParameters)
 				{
 					index_add_msg = i;
 				}
-				// Else we find the first empty slot
+				// Else We find the first empty slot
 				else if (tab_msg[i].vTask_handle == 0 && index_add_msg == PUB_TABLE_SIZE)
 				{
 					index_add_msg = i;
@@ -219,7 +219,7 @@ void vTaskRead (void * pvParameters)
 			}
 		}
 
-		vTaskDelayUntil(&xLastWakeTime, 100);
+		vTaskDelayUntil(&xLastWakeTime, 100/portTICK_RATE_MS);
 	}
 }
 
@@ -306,7 +306,7 @@ void vTask_Bloqueur (void *pvParameters)
 		xQueueSendToBack(xCommandQueue, &command, 0);
 
 		// Wait for boxes to pass and notify
-		vTaskDelay(3000);
+		vTaskDelay(3000/portTICK_RATE_MS);
 		xTaskNotifyGiveIndexed(vTask_Distribution_Cartons_handle, NOTIF_SLOT_DISTRIBUTION_CARTON_FROM_BLOQUEUR);
 		xTaskNotifyGiveIndexed(vTask_Poussoir_handle, NOTIF_SLOT_POUSSOIR_FROM_BLOQUEUR);
 	}
@@ -351,6 +351,11 @@ void vTask_Poussoir (void *pvParameters)
 			command.values = Poussoir_ON;
 			xQueueSendToBack(xCommandQueue, &command, 0);
 
+			// Wait for Limite_Poussoir OFF
+			sub_msg.sensor_msk = Limite_Poussoir_MSK;
+			sub_msg.sensor_state = Limite_Poussoir_OFF;
+			xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
+			ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, 500); // small timeout in case we miss the event
 			// Wait for Limite_Poussoir ON
 			sub_msg.sensor_msk = Limite_Poussoir_MSK;
 			sub_msg.sensor_state = Limite_Poussoir_ON;
@@ -425,7 +430,7 @@ void vTask_Porte (void *pvParameters)
 		sub_msg.sensor_msk = Limite_Porte_MSK;
 		sub_msg.sensor_state = Limite_Porte_OFF;
 		xQueueSendToBack(xSubscribeQueue, &sub_msg, 0);
-		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, 500); // Small delay if we miss the event
+		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, 500); // small timeout if we miss the event
 		// Wait for Limite Porte ON
 		sub_msg.sensor_msk = Limite_Porte_MSK;
 		sub_msg.sensor_state = Limite_Porte_ON;
@@ -489,7 +494,7 @@ void vTask_Ascenseur (void *pvParameters)
 		ulTaskNotifyTakeIndexed(NOTIF_SLOT_FROM_READ, pdTRUE, portMAX_DELAY);
 
 		// Add a small delay to be sure the boxes won't get crushed
-		vTaskDelay(1000);
+		vTaskDelay(1000/portTICK_RATE_MS);
 
 		// Notify Porte (to avoid crushing boxes)
 		xTaskNotifyGiveIndexed(vTask_Porte_handle, NOTIF_SLOT_PORTE_FROM_ASCENSEUR);
@@ -606,7 +611,7 @@ void vTask_Distribution_Palettes (void *pvParameters)
 		xQueueSendToBack(xCommandQueue, &command, 0);
 
 		// Give it time to spawn
-		vTaskDelay(1000);
+		vTaskDelay(1000/portTICK_RATE_MS);
 
 		// Disable Distribution Palette
 		command.msk    = Distribution_Palette_MSK;
@@ -617,6 +622,13 @@ void vTask_Distribution_Palettes (void *pvParameters)
 		ulTaskNotifyTakeIndexed(NOTIF_SLOT_DISTRIBUTION_PALETTES_FROM_CHARGEMENT_PALETTES, pdTRUE, portMAX_DELAY);
 	}
 }
+
+void vApplicationIdleHook(void)
+{
+    // Entre en sleep
+    __WFE();  // Wait For Event
+}
+
 /*
  * Clock configuration for the Nucleo STM32F072RB board
  * HSE input Bypass Mode            -> 8MHz

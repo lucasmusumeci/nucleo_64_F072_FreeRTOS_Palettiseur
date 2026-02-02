@@ -138,18 +138,14 @@ void BSP_Console_Init()
 	USART2->CR3 = 0x00000000;
 
 	// Select PCLK (APB1) as clock source
-	// PCLK -> 48 MHz
+	// PCLK -> 8 MHz
 	RCC->CFGR3 &= ~RCC_CFGR3_USART2SW_Msk;
 
 	// Baud Rate = 115200
-	// With OVER8=0 and Fck=48MHz, USARTDIV =   48E6/115200 = 416.6666
-	// BRR = 417 -> Actual BaudRate = 115107.9137 -> 0.08% error
-	//
-	// With OVER8=1 and Fck=48MHz, USARTDIV = 2*48E6/115200 = 833.3333
-	// BRR = 833 -> Actual BaudRate = 115246.0984 -> 0.04% error (better choice)
+	// With OVER8=1 and __Fck__=8MHz, USARTDIV = 2*8E5/115200 = 138.888
 
 	USART2->CR1 |= USART_CR1_OVER8;
-	USART2->BRR = 833;
+	USART2->BRR = 139;
 
 	// Enable both Transmitter and Receiver
 	USART2->CR1 |= USART_CR1_TE | USART_CR1_RE;
